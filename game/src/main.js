@@ -13,6 +13,8 @@ import { drawMinimap, drawFullMap } from './minimap.js';
 import { makeParticles, burst, floatText, updateParticles, drawParticles } from './particles.js';
 import { makeInput } from './input.js';
 import { initAudio, toggleMute, sfx, ambientBirds } from './audio.js';
+import { makeEvents, updateEvents, bumpCombo, drawFox, drawAtmosphere,
+  drawEventTicker, EVENTS } from './events.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -29,6 +31,7 @@ const G = {
   selected: 0, clock: 17 * 60 + 24, weather: WEATHERS[0], weatherTimer: 45,
   lighthouseLit: false, gemTaken: false, kills: 0, elapsed: 0, mapOpen: false,
   projectiles: [], loot: [], stepTimer: 0, cartTimer: 0, shot: params.get('shot'),
+  events: makeEvents(),
 };
 const hero = G.hero;
 function toast(text) { G.toasts.push({ text, life: 3.4 }); if (G.toasts.length > 3) G.toasts.shift(); }
@@ -85,7 +88,11 @@ function killEnemy(e) {
 }
 function damageEnemy(e, dmg) {
   if (e.dead > 0) return;
+  const combo = bumpCombo(G.events);
+  if (combo >= 3) dmg = Math.round(dmg * (1 + combo * .08));
   e.hp -= dmg; e.hurt = .22; e.aggro = true; sfx.hit();
+  if (combo >= 2) floatText(G.particles, e.x + 34, e.y - 116,
+    `🔥 ×${combo}`, '#ffb703', 22);
   floatText(G.particles, e.x, e.y - 84, `-${dmg}`, '#ffe9a8', 23);
   burst(G.particles, e.x, e.y - 26, 10, '#ffd166', 150, .45, 4);
   const d = Math.max(1, dist(hero, e));
@@ -239,6 +246,7 @@ function update(dt) {
     G.weather = WEATHERS[(Math.random() * WEATHERS.length) | 0];
     toast(`${G.weather.icon} Weather: ${G.weather.name}`); }
   ambientBirds(dt);
+  updateEvents(G.events, hero, dt, toast);
   hero.swing = Math.max(0, hero.swing - dt);
   hero.hurt = Math.max(0, hero.hurt - dt);
   hero.mana = Math.min(hero.maxMana, hero.mana + dt * 3.2);
@@ -432,6 +440,7 @@ function render() {
     ...G.npcs.map(n => ({ y: n.y, draw: () => drawNpc(ctx, n, G.t) })),
     ...G.enemies.map(e => ({ y: e.y, draw: () => drawEnemy(ctx, e, G.t) })),
     { y: G.cart.y + 10, draw: () => drawCart(ctx, G.cart, hero, G.t) },
+    { y: G.events.fox.y + 8, draw: () => drawFox(ctx, G.events, G.t) },
     { y: hero.y + 12, draw: () => drawHero(ctx, hero, G.t) },
   ].sort((a, b) => a.y - b.y);
   for (const a of actors) a.draw();
@@ -443,6 +452,7 @@ function render() {
     ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, 7); ctx.fill();
   }
   drawParticles(ctx, G.particles);
+  drawAtmosphere(ctx, G.cam, G.t, G.events.idx);
   ctx.restore();
   // Golden-hour vignette.
   const vig = ctx.createRadialGradient(640, 360, 420, 640, 360, 860);
@@ -456,7 +466,8 @@ function render() {
       ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 18); }
     ctx.stroke();
   }
-  if (G.mode !== 'title') { drawHud(ctx, G); drawMinimap(ctx, G); }
+  if (G.mode !== 'title') { drawHud(ctx, G); drawMinimap(ctx, G);
+    if (!G.mapOpen) drawEventTicker(ctx, G.events); }
   if (G.mode === 'title') drawTitle(ctx, G);
   if (G.mapOpen) drawFullMap(ctx, G);
   drawEndScreens(ctx, G);
@@ -474,6 +485,10 @@ function stageShot(name) {
     G.cart.x = 1085; G.cart.y = 1620;
     say('Elder Mara', 'Gather 5 sunberries by the windmill — 3 found already. The golden route will guide you!');
     toast('⚑ Sunberries 3/5 · +18 XP');
+    G.events.combo = 5; G.events.comboTimer = 3; G.events.bestCombo = 5;
+    G.events.fox.x = 806; G.events.fox.y = 1566;
+    const slime = G.enemies.find(e => e.kind === 'slime');
+    slime.x = 1010; slime.y = 1436; slime.hp = 14;
   } else if (name === 'map') {
     G.quest.stage = 3; G.cart.hasParcel = true; G.cart.hasParcel = true;
     hero.x = 1520; hero.y = 1760; hero.level = 4; hero.xp = 30; hero.coins = 208;
